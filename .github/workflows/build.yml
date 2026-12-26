@@ -764,7 +764,7 @@ jobs:
 
               private static final float BAR_MIN_SCALE = 0.35f;
               private static final float BAR_MAX_SCALE = 1.0f;
-              private static final float BAR_PSE_DELAY = 0.16f;
+              private static final float BAR_PHASE_DELAY = 0.16f;
               private static final long WAVE_DURATION = 1200L;
 
               @Override
@@ -1048,7 +1048,7 @@ jobs:
               <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
-              <uses-permission android:"nameandroid.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -1294,8 +1294,13 @@ jobs:
           echo "URL from env: ${{ env.url }}"
           echo "App name: ${{ env.app_name }}"
 
-          sed -i "s#URL_PLACEHOLDER#${{ env.url }}#g" project/app/src/main/java/com/web2apk/app/MainActivity.java
-          sed -i "s|<string name=\"app_name\">.*</string>|<string name=\"app_name\">${{ env.app_name }}</string>|g" project/app/src/main/res/values/strings.xml
+          # >>> DIUBAH: pakai delimiter | agar aman kalau URL mengandung # <<<
+          sed -i "s|URL_PLACEHOLDER|${{ env.url }}|g" project/app/src/main/java/com/web2apk/app/MainActivity.java
+
+          # >>> DIUBAH: escape app_name untuk XML (hindari & < > |) <<<
+          SAFE_APP_NAME=$(printf '%s' "${{ env.app_name }}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/|/\&#124;/g')
+          sed -i "s|<string name=\"app_name\">.*</string>|<string name=\"app_name\">$SAFE_APP_NAME</string>|g" project/app/src/main/res/values/strings.xml
+          # >>> END DIUBAH <<<
 
           echo "=== WEBSITE_URL after replacement ==="
           grep "WEBSITE_URL" project/app/src/main/java/com/web2apk/app/MainActivity.java
@@ -2004,4 +2009,3 @@ jobs:
             project/app/build/outputs/apk/release/*.apk
             flutter-project/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
-
