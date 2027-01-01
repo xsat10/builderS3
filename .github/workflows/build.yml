@@ -24,7 +24,6 @@ jobs:
       - name: Install dependencies (ImageMagick, jq, unzip, curl)
         run: sudo apt-get update && sudo apt-get install -y imagemagick jq unzip curl
 
-      # >>> DIUBAH: tambah build-tools;35.0.0 untuk AGP 8.9+ <<<
       - name: Install Android SDK packages (34 + 35 + 36)
         run: |
           set -e
@@ -45,7 +44,6 @@ jobs:
           ls $ANDROID_HOME/build-tools || true
           echo "=== Installed platforms ==="
           ls $ANDROID_HOME/platforms || true
-      # >>> END DIUBAH <<<
 
       - name: Install Gradle
         run: |
@@ -706,11 +704,9 @@ jobs:
                       float screenRatio = (float) screenWidth / (float) screenHeight;
 
                       if (videoRatio > screenRatio) {
-                          // Video is wider than screen: match height, expand width
                           int scaledWidth = (int) (screenHeight * videoRatio);
                           setMeasuredDimension(scaledWidth, screenHeight);
                       } else {
-                          // Video is taller than screen: match width, expand height
                           int scaledHeight = (int) (screenWidth / videoRatio);
                           setMeasuredDimension(screenWidth, scaledHeight);
                       }
@@ -854,11 +850,9 @@ jobs:
                           splashVideoView.start();
                       });
                       splashVideoView.setOnErrorListener((mp, what, extra) -> {
-                          // Jika video gagal diputar, abaikan (splash tetap berjalan)
                           return true;
                       });
                   } else {
-                      // Tidak ada video, sembunyikan VideoView agar background default terlihat
                       splashVideoView.setVisibility(View.GONE);
                   }
               }
@@ -1295,13 +1289,10 @@ jobs:
           echo "URL from env: ${{ env.url }}"
           echo "App name: ${{ env.app_name }}"
 
-          # >>> DIUBAH: pakai delimiter | agar aman kalau URL mengandung # <<<
           sed -i "s|URL_PLACEHOLDER|${{ env.url }}|g" project/app/src/main/java/com/web2apk/app/MainActivity.java
 
-          # >>> DIUBAH: escape app_name untuk XML (hindari & < > |) <<<
           SAFE_APP_NAME=$(printf '%s' "${{ env.app_name }}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/|/\&#124;/g')
           sed -i "s|<string name=\"app_name\">.*</string>|<string name=\"app_name\">$SAFE_APP_NAME</string>|g" project/app/src/main/res/values/strings.xml
-          # >>> END DIUBAH <<<
 
           echo "=== WEBSITE_URL after replacement ==="
           grep "WEBSITE_URL" project/app/src/main/java/com/web2apk/app/MainActivity.java
@@ -1512,48 +1503,56 @@ jobs:
           cp ../../../release.keystore .
 
           if [ -f build.gradle ]; then
-            # 1. Handle template BARU (flutter.minSdkVersion dkk) dulu
             sed -i 's/minSdkVersion flutter\.minSdkVersion/minSdkVersion 24/g' build.gradle
             sed -i 's/minSdk flutter\.minSdkVersion/minSdk 24/g' build.gradle
             sed -i 's/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 36/g' build.gradle
             sed -i 's/compileSdk flutter\.compileSdkVersion/compileSdk 36/g' build.gradle
             sed -i 's/targetSdkVersion flutter\.targetSdkVersion/targetSdkVersion 36/g' build.gradle
             sed -i 's/targetSdk flutter\.targetSdkVersion/targetSdk 36/g' build.gradle
-            # 2. Handle template LAMA (angka langsung) — pakai [0-9]\+ bukan [0-9]*
             sed -i 's/compileSdkVersion [0-9]\+/compileSdkVersion 36/g' build.gradle
             sed -i 's/compileSdk [0-9]\+/compileSdk 36/g' build.gradle
             sed -i 's/targetSdkVersion [0-9]\+/targetSdkVersion 36/g' build.gradle
             sed -i 's/targetSdk [0-9]\+/targetSdk 36/g' build.gradle
             sed -i 's/minSdkVersion [0-9]\+/minSdkVersion 24/g' build.gradle
             sed -i 's/minSdk [0-9]\+/minSdk 24/g' build.gradle
-            # 3. NDK
+            # NDK: 28.2.13676358 (jni plugin requirement, backward compatible)
             if grep -q "ndkVersion" build.gradle; then
-              sed -i 's/ndkVersion .*/ndkVersion "27.0.12077973"/g' build.gradle
+              sed -i 's/ndkVersion .*/ndkVersion "28.2.13676358"/g' build.gradle
             else
-              sed -i '/android {/a \    ndkVersion "27.0.12077973"' build.gradle
+              sed -i '/android {/a \    ndkVersion "28.2.13676358"' build.gradle
             fi
-            # 4. Keystore
             sed -i 's|storeFile file(".*")|storeFile file("release.keystore")|g' build.gradle
             sed -i 's|storePassword ".*"|storePassword "password"|g' build.gradle
             sed -i 's|keyAlias ".*"|keyAlias "release"|g' build.gradle
             sed -i 's|keyPassword ".*"|keyPassword "password"|g' build.gradle
 
+            # Core library desugaring (for flutter_local_notifications)
+            if ! grep -q "coreLibraryDesugaringEnabled" build.gradle; then
+              if grep -q "compileOptions {" build.gradle; then
+                sed -i '/compileOptions {/a\        coreLibraryDesugaringEnabled true' build.gradle
+              fi
+            fi
+            if ! grep -q "coreLibraryDesugaring" build.gradle; then
+              if grep -q "^dependencies {" build.gradle; then
+                sed -i "/^dependencies {/a\    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'" build.gradle
+              else
+                printf '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> build.gradle
+              fi
+            fi
+
           elif [ -f build.gradle.kts ]; then
-            # 1. Handle template BARU (flutter.minSdkVersion dkk) dulu
             sed -i 's/minSdk = flutter\.minSdkVersion/minSdk = 24/g' build.gradle.kts
             sed -i 's/minSdkVersion = flutter\.minSdkVersion/minSdkVersion = 24/g' build.gradle.kts
             sed -i 's/compileSdk = flutter\.compileSdkVersion/compileSdk = 36/g' build.gradle.kts
             sed -i 's/compileSdkVersion = flutter\.compileSdkVersion/compileSdkVersion = 36/g' build.gradle.kts
             sed -i 's/targetSdk = flutter\.targetSdkVersion/targetSdk = 36/g' build.gradle.kts
             sed -i 's/targetSdkVersion = flutter\.targetSdkVersion/targetSdkVersion = 36/g' build.gradle.kts
-            # 2. Handle template LAMA (angka langsung) — pakai [0-9]\+ bukan [0-9]*
             sed -i 's/compileSdk = [0-9]\+/compileSdk = 36/g' build.gradle.kts
             sed -i 's/compileSdkVersion = [0-9]\+/compileSdkVersion = 36/g' build.gradle.kts
             sed -i 's/targetSdk = [0-9]\+/targetSdk = 36/g' build.gradle.kts
             sed -i 's/targetSdkVersion = [0-9]\+/targetSdkVersion = 36/g' build.gradle.kts
             sed -i 's/minSdk = [0-9]\+/minSdk = 24/g' build.gradle.kts
             sed -i 's/minSdkVersion = [0-9]\+/minSdkVersion = 24/g' build.gradle.kts
-            # 3. FIX versionCode/versionName (Kotlin DSL compat)
             if grep -q "versionCode = flutter\.versionCode$" build.gradle.kts; then
               sed -i 's/versionCode = flutter\.versionCode$/versionCode = 1/g' build.gradle.kts
             fi
@@ -1566,13 +1565,12 @@ jobs:
             if grep -q "versionName = flutter\.versionName()" build.gradle.kts; then
               sed -i 's/versionName = flutter\.versionName()/versionName = "1.0"/g' build.gradle.kts
             fi
-            # 4. NDK
+            # NDK: 28.2.13676358 (jni plugin requirement, backward compatible)
             if grep -q "ndkVersion" build.gradle.kts; then
-              sed -i 's/ndkVersion = .*/ndkVersion = "27.0.12077973"/g' build.gradle.kts
+              sed -i 's/ndkVersion = .*/ndkVersion = "28.2.13676358"/g' build.gradle.kts
             else
-              sed -i '/android {/a \    ndkVersion = "27.0.12077973"' build.gradle.kts
+              sed -i '/android {/a \    ndkVersion = "28.2.13676358"' build.gradle.kts
             fi
-            # 5. Keystore
             sed -i 's|storeFile = file(".*")|storeFile = file("release.keystore")|g' build.gradle.kts
             sed -i 's|storeFile.set(file(".*"))|storeFile.set(file("release.keystore"))|g' build.gradle.kts
             sed -i 's|storePassword = ".*"|storePassword = "password"|g' build.gradle.kts
@@ -1581,6 +1579,20 @@ jobs:
             sed -i 's|keyAlias.set(".*")|keyAlias.set("release")|g' build.gradle.kts
             sed -i 's|keyPassword = ".*"|keyPassword = "password"|g' build.gradle.kts
             sed -i 's|keyPassword.set(".*")|keyPassword.set("password")|g' build.gradle.kts
+
+            # Core library desugaring (for flutter_local_notifications)
+            if ! grep -q "isCoreLibraryDesugaringEnabled" build.gradle.kts; then
+              if grep -q "compileOptions {" build.gradle.kts; then
+                sed -i '/compileOptions {/a\        isCoreLibraryDesugaringEnabled = true' build.gradle.kts
+              fi
+            fi
+            if ! grep -q "coreLibraryDesugaring" build.gradle.kts; then
+              if grep -q "^dependencies {" build.gradle.kts; then
+                sed -i '/^dependencies {/a\    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' build.gradle.kts
+              else
+                printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> build.gradle.kts
+              fi
+            fi
           else
             echo "Tidak ditemukan build.gradle atau build.gradle.kts"
             exit 1
@@ -1617,19 +1629,71 @@ jobs:
           PUBSPEC="flutter-project/pubspec.yaml"
           [ -f "$PUBSPEC" ] || { echo "pubspec.yaml tidak ditemukan"; exit 1; }
 
-          MANUAL_FLUTTER=$(awk '
-            /^[[:space:]]*flutter_version:/ {
-              sub(/^[[:space:]]*flutter_version:[[:space:]]*/, "")
+          # ── Priority 1: environment.flutter (STANDARD LOCK) ──
+          ENV_FLUTTER=$(awk '
+            /^environment:/ { in_env=1; next }
+            in_env && /^[^[:space:]]/ { in_env=0; next }
+            in_env && /^[[:space:]]+flutter:/ {
+              sub(/^[[:space:]]+flutter:[[:space:]]*/, "")
               gsub(/["\047]/, "")
               print
               exit
             }
           ' "$PUBSPEC")
 
-          if [ -n "$MANUAL_FLUTTER" ]; then
-            FLUTTER_VERSION="$MANUAL_FLUTTER"
-            echo "Versi Flutter manual: $FLUTTER_VERSION"
-          else
+          echo "environment.flutter raw: '$ENV_FLUTTER'"
+
+          # ── Priority 2: FVM lock files ──
+          FVM_FLUTTER=""
+          if [ -f "flutter-project/.fvmrc" ]; then
+            FVM_FLUTTER=$(grep -oE '"flutter"[[:space:]]*:[[:space:]]*"[^"]*"' "flutter-project/.fvmrc" \
+              | sed -E 's/.*"([^"]*)"$/\1/' | head -n1)
+          elif [ -f "flutter-project/.fvm/fvm_config.json" ]; then
+            FVM_FLUTTER=$(grep -oE '"flutterSdkVersion"[[:space:]]*:[[:space:]]*"[^"]*"' \
+              "flutter-project/.fvm/fvm_config.json" \
+              | sed -E 's/.*"([^"]*)"$/\1/' | head -n1)
+          fi
+
+          extract_version() {
+            local raw="$1"
+            local full
+            full=$(echo "$raw" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)
+            if [ -n "$full" ]; then echo "$full"; return; fi
+            local major_minor
+            major_minor=$(echo "$raw" | grep -oE '[0-9]+\.[0-9]+' | head -n1)
+            if [ -n "$major_minor" ]; then echo "${major_minor}.0"; return; fi
+            echo ""
+          }
+
+          FLUTTER_VERSION=""
+          FLUTTER_LOCKED="false"
+
+          if [ -n "$ENV_FLUTTER" ]; then
+            if echo "$ENV_FLUTTER" | grep -qiE '^(any|\*)$'; then
+              echo "⚠️  environment.flutter='$ENV_FLUTTER' → wildcard, skip"
+            else
+              V=$(extract_version "$ENV_FLUTTER")
+              if [ -n "$V" ]; then
+                FLUTTER_VERSION="$V"
+                FLUTTER_LOCKED="true"
+                echo "🔒 Lock: environment.flutter='$ENV_FLUTTER' → $FLUTTER_VERSION"
+              else
+                echo "⚠️  environment.flutter='$ENV_FLUTTER' tidak bisa di-parse → fallback"
+              fi
+            fi
+          fi
+
+          if [ -z "$FLUTTER_VERSION" ] && [ -n "$FVM_FLUTTER" ]; then
+            V=$(extract_version "$FVM_FLUTTER")
+            if [ -n "$V" ]; then
+              FLUTTER_VERSION="$V"
+              FLUTTER_LOCKED="true"
+              echo "🔒 Lock: FVM config → $FLUTTER_VERSION"
+            fi
+          fi
+
+          # ── Priority 3: fallback — derive from Dart SDK ──
+          if [ -z "$FLUTTER_VERSION" ]; then
             SDK_LINE=$(awk '
               /^environment:/ { in_env=1; next }
               in_env && /^[^ ]/ { in_env=0 }
@@ -1642,23 +1706,36 @@ jobs:
             echo "Dart min: $DART_MIN"
 
             case "$DART_MIN" in
-              "3.0") FLUTTER_VERSION="3.10.0" ;;
-              "3.1") FLUTTER_VERSION="3.13.0" ;;
-              "3.2") FLUTTER_VERSION="3.16.0" ;;
-              "3.3") FLUTTER_VERSION="3.19.0" ;;
-              "3.4") FLUTTER_VERSION="3.22.0" ;;
-              "3.5") FLUTTER_VERSION="3.24.0" ;;
-              "3.6") FLUTTER_VERSION="3.27.0" ;;
-              "3.7") FLUTTER_VERSION="3.29.0" ;;
-              "3.8") FLUTTER_VERSION="3.32.0" ;;
-              "3.9"|"4.0") FLUTTER_VERSION="3.35.2" ;;
-              *) FLUTTER_VERSION="3.27.0" ;;
+              "3.0")  FLUTTER_VERSION="3.10.0" ;;
+              "3.1")  FLUTTER_VERSION="3.13.0" ;;
+              "3.2")  FLUTTER_VERSION="3.16.0" ;;
+              "3.3")  FLUTTER_VERSION="3.19.0" ;;
+              "3.4")  FLUTTER_VERSION="3.22.0" ;;
+              "3.5")  FLUTTER_VERSION="3.24.0" ;;
+              "3.6")  FLUTTER_VERSION="3.27.0" ;;
+              "3.7")  FLUTTER_VERSION="3.29.0" ;;
+              "3.8")  FLUTTER_VERSION="3.32.0" ;;
+              "3.9")  FLUTTER_VERSION="3.35.2" ;;
+              "3.10") FLUTTER_VERSION="3.38.0" ;;
+              "3.11") FLUTTER_VERSION="3.41.0" ;;
+              "3.12") FLUTTER_VERSION="3.44.0" ;;
+              "3.13") FLUTTER_VERSION="3.47.0" ;;
+              "3.14") FLUTTER_VERSION="3.50.0" ;;
+              *)      FLUTTER_VERSION="3.27.0" ;;
             esac
+
+            echo "⚠️  No lock found. Derived dari Dart $DART_MIN → Flutter $FLUTTER_VERSION"
+          fi
+
+          if ! echo "$FLUTTER_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "❌ FLUTTER_VERSION tidak valid: '$FLUTTER_VERSION'"
+            exit 1
           fi
 
           echo "FLUTTER_VERSION=$FLUTTER_VERSION" >> "$GITHUB_ENV"
+          echo "FLUTTER_LOCKED=$FLUTTER_LOCKED" >> "$GITHUB_ENV"
           echo "flutter_version=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Using Flutter $FLUTTER_VERSION"
+          echo "✅ Using Flutter $FLUTTER_VERSION (locked=$FLUTTER_LOCKED)"
 
       - name: Setup Flutter SDK
         if: env.type == 'flutter'
@@ -1683,7 +1760,6 @@ jobs:
           RETRY=0
           SUCCESS=false
 
-          # Tier list diperpanjang
           FLUTTER_TIERS=(
             "3.10.0" "3.13.0" "3.16.0" "3.19.0" "3.22.0"
             "3.24.0" "3.27.0" "3.29.0" "3.32.0" "3.35.2"
@@ -1697,7 +1773,6 @@ jobs:
               if [ "${FLUTTER_TIERS[$i]}" = "$CURRENT" ]; then IDX=$i; break; fi
             done
             if [ $IDX -lt 0 ]; then
-              # Cari tier pertama yang lebih tinggi dari CURRENT
               for tier in "${FLUTTER_TIERS[@]}"; do
                 if [ "$(printf '%s\n%s\n' "$CURRENT" "$tier" | sort -V | head -n1)" = "$CURRENT" ] && [ "$tier" != "$CURRENT" ]; then
                   echo "$tier"
@@ -1718,7 +1793,6 @@ jobs:
             local NEW_ROOT="$HOME/flutter-sdk-$NEW_VER"
             rm -rf "$NEW_ROOT"
 
-            # Coba clone dari tag versi
             if ! git clone -b "$NEW_VER" --depth 1 https://github.com/flutter/flutter.git "$NEW_ROOT" 2>/dev/null; then
               echo "⚠️ Tag $NEW_VER tidak ditemukan, mencoba branch stable..."
               rm -rf "$NEW_ROOT"
@@ -1751,9 +1825,44 @@ jobs:
 
             echo "📄 Memproses: $GRADLE_FILE"
 
-            # ============================================================
-            # [AGP HANDLING] — hanya aktif kalau log memang minta
-            # ============================================================
+            # ── CORE LIBRARY DESUGARING (flutter_local_notifications) ──
+            if grep -q "requires core library desugaring to be enabled" "$LOG_FILE" 2>/dev/null; then
+              echo "🔧 Fix core library desugaring"
+              if [[ "$GRADLE_FILE" == *.kts ]]; then
+                if ! grep -q "isCoreLibraryDesugaringEnabled" "$GRADLE_FILE"; then
+                  if grep -q "compileOptions {" "$GRADLE_FILE"; then
+                    sed -i '/compileOptions {/a\        isCoreLibraryDesugaringEnabled = true' "$GRADLE_FILE"
+                  else
+                    sed -i '/android {/a\    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }' "$GRADLE_FILE"
+                  fi
+                fi
+                if ! grep -q "coreLibraryDesugaring" "$GRADLE_FILE"; then
+                  if grep -q "^dependencies {" "$GRADLE_FILE"; then
+                    sed -i '/^dependencies {/a\    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' "$GRADLE_FILE"
+                  else
+                    printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> "$GRADLE_FILE"
+                  fi
+                fi
+              else
+                if ! grep -q "coreLibraryDesugaringEnabled" "$GRADLE_FILE"; then
+                  if grep -q "compileOptions {" "$GRADLE_FILE"; then
+                    sed -i '/compileOptions {/a\        coreLibraryDesugaringEnabled true' "$GRADLE_FILE"
+                  else
+                    sed -i '/android {/a\    compileOptions {\n        coreLibraryDesugaringEnabled true\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }' "$GRADLE_FILE"
+                  fi
+                fi
+                if ! grep -q "coreLibraryDesugaring" "$GRADLE_FILE"; then
+                  if grep -q "^dependencies {" "$GRADLE_FILE"; then
+                    sed -i "/^dependencies {/a\    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'" "$GRADLE_FILE"
+                  else
+                    printf '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> "$GRADLE_FILE"
+                  fi
+                fi
+              fi
+              FIXED=true
+            fi
+
+            # ── AGP HANDLING ──
             local CURRENT_AGP=""
             if [ -f android/settings.gradle ]; then
               CURRENT_AGP=$(grep -oP "id ['\"]com\.android\.application['\"] version ['\"]\K[0-9.]+" android/settings.gradle 2>/dev/null | head -n1)
@@ -1767,7 +1876,6 @@ jobs:
             fi
             echo "ℹ️ AGP terdeteksi: ${CURRENT_AGP:-tidak ditemukan}"
 
-            # 1) RAISE — hanya kalau NEEDED > CURRENT (stateless, tidak mungkin loop)
             if grep -q "requires Android Gradle plugin" "$LOG_FILE" 2>/dev/null && [ -n "$CURRENT_AGP" ]; then
               local NEEDED_AGP
               NEEDED_AGP=$(grep -oP 'requires Android Gradle plugin \K[0-9.]+' "$LOG_FILE" | sort -V | tail -n1)
@@ -1788,13 +1896,10 @@ jobs:
                   fi
                   touch /tmp/agp_was_raised
                   FIXED=true
-                else
-                  echo "ℹ️ AGP $CURRENT_AGP sudah >= $NEEDED_AGP, tidak perlu raise"
                 fi
               fi
             fi
 
-            # 2) LOWER — hanya kalau error minta turun DAN belum pernah raise (anti-oscillation)
             if grep -qE "(was removed in|removed in) (AGP|Android Gradle plugin) [0-9]" "$LOG_FILE" 2>/dev/null \
                && [ -n "$CURRENT_AGP" ] \
                && [ ! -f /tmp/agp_was_raised ]; then
@@ -1811,7 +1916,7 @@ jobs:
                     else if ($1+0 > 1) print ($1-1)".0.0"
                     else print "1.0.0"
                   }')
-                  echo "🔧 Fix AGP (lower): $CURRENT_AGP → $TARGET_AGP (API dihapus di AGP $REMOVED_IN)"
+                  echo "🔧 Fix AGP (lower): $CURRENT_AGP → $TARGET_AGP"
                   if [ -f android/settings.gradle ]; then
                     sed -i -E "s/(id ['\"]com\.android\.application['\"] version ['\"])[0-9.]+/\1$TARGET_AGP/g" android/settings.gradle
                     sed -i -E "s/(com\.android\.tools\.build:gradle:)[0-9.]+/\1$TARGET_AGP/g" android/settings.gradle
@@ -1826,11 +1931,8 @@ jobs:
                 fi
               fi
             fi
-            # ============================================================
-            # [END AGP HANDLING]
-            # ============================================================
 
-            # minSdk conflict
+            # ── minSdk ──
             if grep -q "minSdkVersion.*cannot be smaller than version" "$LOG_FILE" 2>/dev/null; then
               local NEEDED_MIN
               NEEDED_MIN=$(grep -oP 'cannot be smaller than version \K[0-9]+' "$LOG_FILE" | head -n1)
@@ -1847,7 +1949,7 @@ jobs:
               fi
             fi
 
-            # NDK conflict
+            # ── NDK ──
             if grep -q "requires Android NDK" "$LOG_FILE" 2>/dev/null; then
               local NEEDED_NDK
               NEEDED_NDK=$(grep -oP 'requires Android NDK \K[0-9.]+' "$LOG_FILE" | sort -V | tail -n1)
@@ -1870,7 +1972,7 @@ jobs:
               fi
             fi
 
-            # compileSdk conflict
+            # ── compileSdk ──
             if grep -q "requires compileSdk" "$LOG_FILE" 2>/dev/null; then
               local NEEDED_COMPILE
               NEEDED_COMPILE=$(grep -oP 'requires compileSdk \K[0-9]+' "$LOG_FILE" | head -n1)
@@ -1885,7 +1987,7 @@ jobs:
               fi
             fi
 
-            # targetSdk conflict
+            # ── targetSdk ──
             if grep -q "requires targetSdk" "$LOG_FILE" 2>/dev/null; then
               local NEEDED_TARGET
               NEEDED_TARGET=$(grep -oP 'requires targetSdk \K[0-9]+' "$LOG_FILE" | head -n1)
@@ -1900,7 +2002,7 @@ jobs:
               fi
             fi
 
-            # Gradle version conflict
+            # ── Gradle version (AGP format) ──
             if grep -q "Minimum supported Gradle version is" "$LOG_FILE" 2>/dev/null; then
               local NEEDED_GRADLE
               NEEDED_GRADLE=$(grep -oP 'Minimum supported Gradle version is \K[0-9.]+' "$LOG_FILE" | head -n1)
@@ -1912,7 +2014,19 @@ jobs:
               fi
             fi
 
-            # versionCode/versionName error (property vs method)
+            # ── Gradle version (Flutter min supported format) ──
+            if grep -qE "is lower than Flutter's minimum supported version of [0-9]" "$LOG_FILE" 2>/dev/null; then
+              local NEEDED_GRADLE
+              NEEDED_GRADLE=$(grep -oP "is lower than Flutter's minimum supported version of \K[0-9.]+" "$LOG_FILE" | head -n1)
+              if [ -n "$NEEDED_GRADLE" ]; then
+                echo "🔧 Fix Gradle (Flutter min supported) → $NEEDED_GRADLE"
+                sed -i "s|distributionUrl=.*|distributionUrl=https\\\\://services.gradle.org/distributions/gradle-${NEEDED_GRADLE}-all.zip|g" \
+                  android/gradle/wrapper/gradle-wrapper.properties 2>/dev/null || true
+                FIXED=true
+              fi
+            fi
+
+            # ── versionCode/versionName ──
             if grep -q "Function invocation 'versionCode()' expected" "$LOG_FILE" 2>/dev/null || \
                grep -q "Function invocation 'versionName()' expected" "$LOG_FILE" 2>/dev/null; then
               echo "🔧 Fix versionCode/versionName (Kotlin DSL compat)"
@@ -1977,7 +2091,15 @@ jobs:
               fi
             fi
 
-            # Kalau bukan masalah config, bump Flutter
+            # Kalau flutter di-lock di pubspec, jangan bump
+            if [ "${FLUTTER_LOCKED:-false}" = "true" ]; then
+              echo "❌ Build gagal dengan Flutter yang di-lock ($FLUTTER_VERSION)"
+              echo "   Flutter lock ada di pubspec.yaml. Perbaiki build config"
+              echo "   atau ganti versi lock di pubspec.yaml."
+              break
+            fi
+
+            # Bump Flutter ke versi lebih tinggi
             OLD_VER="$FLUTTER_VERSION"
             FLUTTER_VERSION=$(bump_flutter_up "$FLUTTER_VERSION")
 
@@ -1995,7 +2117,7 @@ jobs:
           done
 
           if [ "$SUCCESS" = false ]; then
-            echo "❌ Build gagal setelah $RETRY percoan"
+            echo "❌ Build gagal setelah $RETRY percobaan"
             echo "Flutter version terakhir: $FLUTTER_VERSION"
             echo "--- Log terakhir ---"
             cat /tmp/build.log 2>/dev/null || true
@@ -2024,4 +2146,3 @@ jobs:
             project/app/build/outputs/apk/release/*.apk
             flutter-project/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
-
